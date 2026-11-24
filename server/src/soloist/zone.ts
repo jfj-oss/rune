@@ -61,6 +61,8 @@ export interface SoloistZoneDeps {
   sounding?(): Promise<boolean | null>;
   now?(): number;
   log?(obj: Record<string, unknown>, msg: string): void;
+  /** How long before the end of a song its next one goes into Soloist's queue (default QUEUE_AHEAD_MS; tests: Infinity). */
+  queueAheadMs?: number;
 }
 
 export const SOLOIST_ZONE = 'soloist';
@@ -80,6 +82,12 @@ export interface AdoptedSong {
 
 /** A song that ended this close to its length ended by itself: what plays next was Soloist's own next, not a takeover. */
 const END_SLACK_MS = 5000;
+/**
+ * The next song goes into Soloist's queue only this close to the end of the current one (enough for a gapless change).
+ * Queued any earlier, a skip in the middle of the song left it behind there (Soloist's queue cannot be edited): it
+ * sounded again later and rune skipped once more to correct it, so the two queues fought over every skip.
+ */
+const QUEUE_AHEAD_MS = 20_000;
 
 /** A snapshot saying "not the active device" this soon after rune's own play may describe the moment before it. */
 const OWN_PLAY_GRACE_MS = 2000;
@@ -168,6 +176,7 @@ export class SoloistZone implements PlaybackZone {
   private readonly offs: (() => void)[] = [];
   private readonly now: () => number;
   private chain: Promise<unknown> = Promise.resolve();
+  private aheadTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: SoloistZoneDeps) {
     this.now = deps.now ?? Date.now;
@@ -210,6 +219,7 @@ export class SoloistZone implements PlaybackZone {
   }
 
   async close(): Promise<void> {
+    if (this.aheadTimer) { clearTimeout(this.aheadTimer); this.aheadTimer = null; }
     for (const off of this.offs) off();
     this.subs.clear();
     this.dropPending();
@@ -470,6 +480,18 @@ export class SoloistZone implements PlaybackZone {
     if (this.queuedNext) return; // already queued another song: corrected when track_changed comes
     const uri = uriOf(nextEntry.item);
     if (!uri) return;
+    // Not yet near the end of this song: queued later (see QUEUE_AHEAD_MS), so a skip until then leaves nothing behind.
+    const cur = currentItem(this.q);
+    const ahead = this.deps.queueAheadMs ?? QUEUE_AHEAD_MS;
+    if (cur && Number.isFinite(ahead) && cur.track.durationMs > 0) {
+      const left = cur.track.durationMs - this.livePosition();
+      if (left > ahead) {
+        if (this.aheadTimer) clearTimeout(this.aheadTimer);
+        this.aheadTimer = setTimeout(() => { this.aheadTimer = null; this.chain = this.chain.then(() => this.syncNext()).catch(() => undefined); }, Math.max(1000, left - ahead));
+        (this.aheadTimer as { unref?: () => void }).unref?.();
+        return;
+      }
+    }
     // Soloist's queue still holds songs rune queued for a list it left: a song added now would play only after them.
     // Nothing is added; at the end of this song Soloist goes on with the oldest of them, and rune starts its own next
     // song then (`onTrack`). Each change uses one of them up, so the queue drains and gapless changes come back.
@@ -509,9 +531,11 @@ export class SoloistZone implements PlaybackZone {
     this.updatedAt = this.now();
     this.newProgram();
     this.emit();
+    await this.syncNext();
   }
 
   private async stopAll(): Promise<void> {
+    if (this.aheadTimer) { clearTimeout(this.aheadTimer); this.aheadTimer = null; }
     this.expected = null;
     this.queuedNext = null;
     this.dropPending();

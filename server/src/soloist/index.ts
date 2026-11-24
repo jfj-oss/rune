@@ -43,6 +43,9 @@ export interface SoloistOptions {
   /** Tests: the sign-in watchdog's timing (signin.ts). */
   signIn?: { graceMs?: number; backoffMs?: number[]; maxAttempts?: number; slowMs?: number; offlinePollMs?: number };
   now?: () => number;
+  /** How close to a song's end its next song goes into Soloist's queue (zone.ts QUEUE_AHEAD_MS). Against a fake Soloist
+   *  (`url`/`link`) the default is right away, which is what those tests of the gapless path expect. */
+  queueAheadMs?: number;
 }
 
 export interface SoloistInfo {
@@ -152,6 +155,7 @@ export function createSoloist(cfg: Config, opts: SoloistOptions): Soloist {
     newProgram: () => audio.restart(),
     // A second opinion when Soloist says it is not the active Connect device: is its own stream running?
     sounding: () => audio.sounding(),
+    queueAheadMs: opts.queueAheadMs ?? (opts.url || opts.link ? Infinity : undefined),
     now: opts.now,
     log: opts.log,
   });

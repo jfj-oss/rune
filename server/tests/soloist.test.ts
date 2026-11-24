@@ -135,7 +135,7 @@ describe('SoloistZone', () => {
   it('plays a queue one song at a time, queues the next for a gapless change, and follows the natural end', async () => {
     const client = await connected();
     const programs: number[] = [];
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'phone', newProgram: () => programs.push(1) });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'phone', newProgram: () => programs.push(1) });
     const s1 = await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b', 'sp:c'], startIndex: 0 });
     expect(s1.status).toBe('playing');
     expect(s1.index).toBe(0);
@@ -176,7 +176,7 @@ describe('SoloistZone', () => {
 
   it('refuses local files and reports a Soloist that is not paired in plain words', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     await expect(zone.command({ type: 'play', trackIds: ['l:x'], startIndex: 0 })).rejects.toThrow(/Spotify song/);
     fake.setLoggedIn(false);
     await until(() => !client.view.loggedIn);
@@ -187,7 +187,7 @@ describe('SoloistZone', () => {
 
   it('follows a takeover: a song a Spotify app starts mid-list becomes the current item, and Next goes on with rune\'s list', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     await until(() => fake.queue.length === 1);
     fake.takeOver('spotify:track:zzz');
@@ -209,7 +209,7 @@ describe('SoloistZone', () => {
 
   it('Spotify relinking: the song rune asked for, played under another id, is rune\'s song, not a takeover (it used to park the queue)', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     await until(() => fake.queue.length === 1);
     fake.names.set('a2', 'Song a (Remastered)');
@@ -227,7 +227,7 @@ describe('SoloistZone', () => {
   it('autoplay after rune\'s list is followed: the song is shown with Soloist\'s title and cover, never as stopped, and the controls act on it', async () => {
     const client = await connected();
     const programs: number[] = [];
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'phone', newProgram: () => programs.push(1) });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'phone', newProgram: () => programs.push(1) });
     const seen: string[] = [];
     zone.onChange((s) => seen.push(`${s.status}:${s.queue[s.index]?.track.id ?? '-'}`));
     await zone.command({ type: 'play', trackIds: ['sp:a'], startIndex: 0 });
@@ -272,7 +272,7 @@ describe('SoloistZone', () => {
 
   it('rune\'s list continues at the end of a song even when the queued song was lost: the next song, not autoplay', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     fake.dropQueue = true;
     fake.autoplay = ['spotify:track:x1'];
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
@@ -290,7 +290,7 @@ describe('SoloistZone', () => {
 
   it('with the list intact autoplay never starts: the queued song plays, and only after the last one does autoplay follow', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     fake.autoplay = ['spotify:track:x1'];
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     await until(() => fake.queue.length === 1);
@@ -309,7 +309,7 @@ describe('SoloistZone', () => {
     fake.playing('spotify:track:x1');
     // As in createSoloist: the zone exists before the client connects, so it sees the snapshot Soloist sends on connect.
     const client = new SoloistClient({ url: fake.url, reconnectMs: 50 });
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     client.connect();
     // The playback_state snapshot that comes with the connection names the song: rune adopts it.
     await until(() => zone.state().queue[zone.state().index]?.track.id === 'sp:x1');
@@ -347,7 +347,7 @@ describe('SoloistZone with songs left in Soloist\'s own queue', () => {
 
   it('a left-over song at a song\'s end: rune\'s next song plays, and the ended song is never shown started again from 0:00', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     fake.queue = ['spotify:track:old1']; // queued by rune for an earlier list
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b', 'sp:c'], startIndex: 0 });
     await new Promise((r) => setTimeout(r, 100));
@@ -376,7 +376,7 @@ describe('SoloistZone with songs left in Soloist\'s own queue', () => {
 
   it('while Soloist plays a song of its own for a moment (a lost add_to_queue: autoplay), its snapshots never show rune\'s ended song at 0:00', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     fake.dropQueue = true;
     fake.autoplay = ['spotify:track:x1'];
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
@@ -393,7 +393,7 @@ describe('SoloistZone with songs left in Soloist\'s own queue', () => {
 
   it('a left-over song that is in rune\'s list does not make the list jump to it', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     fake.queue = ['spotify:track:d']; // from playing the same list before
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b', 'sp:c', 'sp:d'], startIndex: 0 });
     await new Promise((r) => setTimeout(r, 2100));
@@ -406,7 +406,7 @@ describe('SoloistZone with songs left in Soloist\'s own queue', () => {
 
   it('a left-over copy of the song that just ended: the song is not heard twice, rune\'s next one plays', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     fake.queue = ['spotify:track:a'];
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     await new Promise((r) => setTimeout(r, 2100));
@@ -420,7 +420,7 @@ describe('SoloistZone with songs left in Soloist\'s own queue', () => {
 
   it('Next to the song rune queued skips to it in Soloist\'s queue, so it is not left there to play again', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b', 'sp:c'], startIndex: 0 });
     await until(() => fake.queue.length === 1);
     const before = fake.commands.length;
@@ -435,9 +435,28 @@ describe('SoloistZone with songs left in Soloist\'s own queue', () => {
     client.close();
   }, 15_000);
 
+  it('skips in the middle of a song leave nothing in Soloist\'s queue: the next song is queued only near the end (the two queues no longer fight)', async () => {
+    const client = await connected();
+    const zone = new SoloistZone({ queueAheadMs: 20_000, link: client, loadItems, output: () => 'pc' });
+    await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b', 'sp:c', 'sp:d'], startIndex: 0 });
+    await zone.command({ type: 'next' });
+    await zone.command({ type: 'next' });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fake.item).toBe('spotify:track:c');
+    expect(zone.state().index).toBe(2);
+    expect(fake.commands.filter((c) => c.command === 'add_to_queue')).toEqual([]);
+    expect(fake.queue).toEqual([]);
+    // into the last 20 s of the song: its next one is queued now, for a gapless change
+    await zone.command({ type: 'seek', positionMs: 170_000 });
+    await until(() => fake.queue.length === 1);
+    expect(fake.queue).toEqual(['spotify:track:d']);
+    await zone.close();
+    client.close();
+  }, 15_000);
+
   it('a seek Soloist refuses while the song loads (seek_to_restricted) is tried again, and never fails the play', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     fake.seekRestrictedMs = 300;
     const s = await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0, positionMs: 42_000 });
     expect(s.status).toBe('playing');
@@ -452,7 +471,7 @@ describe('a seek Soloist refuses (seek_to_restricted) after the song is playing'
   it('while the song still loads the seek is tried again and lands; an ad or restricted context is refused gracefully, with the queue intact', async () => {
     const client = await connected();
     const logs: string[] = [];
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc', log: (_o, m) => logs.push(m) });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc', log: (_o, m) => logs.push(m) });
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     await until(() => client.view.status === 'playing');
     // Refused for a moment: retried once the song sounds, then it lands.
@@ -492,7 +511,7 @@ describe('SoloistZone while another Spotify device plays', () => {
       client.connect();
       await until(() => client.view.connected && client.view.loggedIn);
       const logs: string[] = [];
-      const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc', now: () => t, log: (_o, m) => logs.push(m) });
+      const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc', now: () => t, log: (_o, m) => logs.push(m) });
       // rune's older queue on the PC speakers: a plays, b is queued in Soloist.
       await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b', 'sp:c'], startIndex: 0 });
       await until(() => fake.queue.length === 1 && client.view.isActive);
@@ -528,7 +547,7 @@ describe('SoloistZone while another Spotify device plays', () => {
   it('Soloist that was never the active device (rune started while a tab played) is not shown as playing, and the queue controls stay out of that session', async () => {
     fake.playsElsewhere('spotify:track:tab1');
     const client = new SoloistClient({ url: fake.url, reconnectMs: 50 });
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     client.connect();
     await until(() => client.view.connected && client.view.item?.uri === 'spotify:track:tab1');
     await settle();
@@ -549,7 +568,7 @@ describe('SoloistZone while another Spotify device plays', () => {
 
   it('pause, seek, volume and queue edits while the other device plays touch nothing there; Play brings rune\'s song back on Soloist itself', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     await until(() => fake.queue.length === 1 && client.view.isActive);
     fake.playsElsewhere('spotify:track:tab1');
@@ -590,7 +609,7 @@ describe('SoloistZone while another Spotify device plays', () => {
   it('a play for the PC while another device holds the session takes it over first, instead of playing into that device', async () => {
     fake.playsElsewhere('spotify:track:tab1');
     const client = new SoloistClient({ url: fake.url, reconnectMs: 50 });
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     client.connect();
     await until(() => client.view.connected && client.view.loggedIn && client.view.status === 'playing');
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
@@ -606,7 +625,7 @@ describe('SoloistZone while another Spotify device plays', () => {
 
   it('taking the session over: the other device\'s song that sounds for a moment first is not a takeover (the queue is not parked)', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:x'], startIndex: 0 });
     await until(() => client.view.isActive);
     // another device takes the session; then rune plays again, taking it back
@@ -625,7 +644,7 @@ describe('SoloistZone while another Spotify device plays', () => {
 
   it('Soloist picked in a Spotify app after another device played is followed again', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:a'], startIndex: 0 });
     await until(() => client.view.isActive);
     fake.playsElsewhere('spotify:track:tab1');
@@ -641,7 +660,7 @@ describe('SoloistZone while another Spotify device plays', () => {
 
   it('the end of rune\'s queue is still the end when Soloist gives the device up before it says idle', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc' });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
     await zone.command({ type: 'play', trackIds: ['sp:a'], startIndex: 0 });
     await until(() => client.view.isActive);
     await client.send({ command: 'deactivate' });
@@ -655,7 +674,7 @@ describe('SoloistZone while another Spotify device plays', () => {
 
   it('"not the active device" is not believed while Soloist\'s own stream runs: autoplay is still followed', async () => {
     const client = await connected();
-    const zone = new SoloistZone({ link: client, loadItems: loadKnown, output: () => 'pc', sounding: async () => true });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc', sounding: async () => true });
     fake.claimsInactive = true;
     fake.autoplay = ['spotify:track:x1'];
     await zone.command({ type: 'play', trackIds: ['sp:a'], startIndex: 0 });
@@ -672,7 +691,7 @@ describe('SoloistZone while another Spotify device plays', () => {
   it('a play that never made Soloist the active device (its stream is silent) is noticed: the zone stops claiming to play', async () => {
     const client = await connected();
     const logs: string[] = [];
-    const zone = new SoloistZone({ link: client, loadItems, output: () => 'pc', sounding: async () => false, log: (_o, m) => logs.push(m) });
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc', sounding: async () => false, log: (_o, m) => logs.push(m) });
     await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
     expect(zone.state().status).toBe('playing');
     fake.claimsInactive = true; // Soloist keeps saying another device is the active one
