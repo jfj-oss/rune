@@ -40,6 +40,7 @@
 @media (prefers-reduced-motion: reduce) { .card:hover .card__art { transform: none !important; } }
 .card__title { display: block; margin-top: 11px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card__title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.card__note { font-size: 12px; line-height: 1.35; color: var(--text-3); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card__sub { font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .card__year { color: var(--text-3); }
 .card--skeleton .card__art { box-shadow: none; }

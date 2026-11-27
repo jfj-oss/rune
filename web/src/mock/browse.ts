@@ -1,5 +1,5 @@
 // Mock data for the Tracks / Genres / history / frame-check screens (?mock=1).
-import type { AlbumSummary, Page, RecentAlbum, RediscoverAlbum } from '@liner/shared';
+import type { AlbumSummary, DustyResponse, Page, RecentAlbum, RediscoverAlbum } from '@liner/shared';
 import type { BrowseTrack, GenreAlbumQuery, GenreFacet, LabelFacet, TrackQuery, YearFacet } from '../lib/types';
 import { ALBUMS, toSummary } from './data';
 
@@ -85,6 +85,16 @@ export const mockBrowse = {
     const recent = new Set([1, 3, 6, 14, 19, 21, 25, 8, 11].map((i) => ALBUMS[i]?.id));
     const pool = ALBUMS.filter((a) => a.source === 'local' && !recent.has(a.id));
     return wait(pool.filter((_, i) => i % 2 === 0).slice(0, limit).map((a, n) => ({ albumId: a.id, lastPlayedAt: n % 3 === 0 ? null : Date.now() - (120 + n * 40) * DAY, plays: n % 3 === 0 ? 0 : n })), 110);
+  },
+
+  async historyDusty(limit: number): Promise<DustyResponse> {
+    const recent = new Set([1, 3, 6, 14, 19, 21, 25, 8, 11].map((i) => ALBUMS[i]?.id));
+    const pool = ALBUMS.filter((a) => a.source === 'local' && !recent.has(a.id));
+    const albums = pool.filter((_, i) => i % 3 === 0).slice(0, limit).map((a, n) => ({
+      albumId: a.id, title: a.title, artistName: a.artist.name, plays: 40 - n * 3, lastPlayedAt: Date.now() - (200 + n * 40) * DAY, score: 9 - n,
+      reason: n % 2 ? `${3 + n} liked songs, last played in March 2026` : `played ${40 - n * 3} times across ${6 + n} songs, last in March 2026`,
+    }));
+    return wait({ windowDays: 180, songs: [], albums, thin: false }, 110);
   },
 
   /** Mock rule: example.org (and Wikipedia) may be framed; everything else blocks it, like Pitchfork or Genius. */

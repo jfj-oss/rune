@@ -16,8 +16,8 @@ export const DEFAULT_DUSTY_DAYS = 180;
 export const DEFAULT_DUSTY_SONGS = 25;
 export const DEFAULT_DUSTY_ALBUMS = 12;
 const MAX_LIMIT = 100;
-/** Fewer counted plays than this in total: the shelf leans on liked songs and says so. */
-const THIN_PLAYS = 40;
+/** Fewer than this many played songs on the shelf: it is leaning on liked songs and says so. */
+const THIN_SHELF = 5;
 /** A song may appear this often per album / per artist on the shelf, so one record cannot fill the mix. */
 const SONGS_PER_ALBUM = 2;
 const SONGS_PER_ARTIST = 3;
@@ -30,6 +30,8 @@ export interface SongSignals {
   /** Epoch ms of every counted play, ascending. */
   times: number[];
   liked: boolean;
+  /** When it was added to Liked Songs (epoch ms), when Spotify said so. */
+  likedAt?: number | null;
   /** Playlists (other than Liked Songs) holding it. */
   playlists: number;
 }
@@ -74,12 +76,18 @@ export function scoreSong(s: SongSignals, nowMs: number, windowDays: number): Sc
   }
   if (binge) score += 1.5;
   if (s.liked) score += 3;
+  // A like that has stood for years says more than one from last week.
+  if (s.liked && s.likedAt) score += 0.3 * Math.log(1 + Math.max(0, nowMs - s.likedAt) / (365 * DAY_MS));
   score += 0.7 * Math.min(2, s.playlists);
   if (last !== null) score += 0.4 * Math.log(1 + (nowMs - last) / (windowDays * DAY_MS));
 
   let reason: string;
   if (n === 0) {
-    reason = s.liked ? 'in your Liked Songs, not played here yet' : `on ${s.playlists} of your playlists, not played here yet`;
+    reason = s.liked
+      ? s.likedAt
+        ? `liked in ${monthYear(s.likedAt)}, not played here yet`
+        : 'in your Liked Songs, not played here yet'
+      : `on ${s.playlists} of your playlists, not played here yet`;
   } else if (binge) {
     reason = `an obsession: ${binge.count} plays in a month, ${monthYear(binge.startedAt)}`;
   } else {
@@ -151,11 +159,11 @@ export function dusty(
     if (r.c) completedBy.set(r.t, (completedBy.get(r.t) ?? 0) + 1);
   }
 
-  const liked = new Set<string>();
+  const liked = new Map<string, number | null>();
   const playlisted = new Map<string, number>();
   if (hasPlaylists) {
-    for (const r of db.prepare('SELECT playlist_id AS p, track_id AS t FROM playlist_tracks').all() as { p: string; t: string }[]) {
-      if (r.p === LIKED_ID) liked.add(r.t);
+    for (const r of db.prepare('SELECT playlist_id AS p, track_id AS t, added_at AS at FROM playlist_tracks').all() as { p: string; t: string; at: number | null }[]) {
+      if (r.p === LIKED_ID) liked.set(r.t, r.at);
       else playlisted.set(r.t, (playlisted.get(r.t) ?? 0) + 1);
     }
   }
@@ -180,6 +188,7 @@ export function dusty(
     const last = ts.length ? ts[ts.length - 1]! : null;
     if (last !== null) lastOfAlbum.set(row.albumId, Math.max(lastOfAlbum.get(row.albumId) ?? 0, last));
     const isLiked = liked.has(row.id);
+    const likedAt = liked.get(row.id) ?? null;
     const agg = albumAgg.get(row.albumId) ?? { plays: 0, tracks: 0, liked: 0 };
     agg.plays += ts.length;
     if (ts.length) agg.tracks++;
@@ -188,7 +197,7 @@ export function dusty(
 
     if (last !== null && last >= cutoff) continue;
     const sc = scoreSong(
-      { plays: ts.length, completed: completedBy.get(row.id) ?? 0, times: ts, liked: isLiked, playlists: playlisted.get(row.id) ?? 0 },
+      { plays: ts.length, completed: completedBy.get(row.id) ?? 0, times: ts, liked: isLiked, likedAt, playlists: playlisted.get(row.id) ?? 0 },
       opts.now,
       windowDays,
     );
@@ -256,5 +265,5 @@ export function dusty(
   albums.sort((a, b) => b._rank - a._rank || a.albumId.localeCompare(b.albumId));
   const outAlbums = albums.slice(0, albumLimit).map(({ _rank: _drop, ...a }) => a);
 
-  return { windowDays, songs: outSongs, albums: outAlbums, thin: playRows.length < THIN_PLAYS };
+  return { windowDays, songs: outSongs, albums: outAlbums, thin: outSongs.filter((s) => s.plays > 0).length < THIN_SHELF };
 }

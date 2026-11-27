@@ -203,10 +203,10 @@ export function createRabbit(deps: RabbitDeps): Rabbit {
       .prepare(
         `SELECT t.id, t.album_id AS albumId, t.title, t.source
            FROM tracks t JOIN albums a ON a.id = t.album_id
-          WHERE (a.artist_id = ?1 OR t.id IN (SELECT track_id FROM track_artists WHERE artist_id = ?1))
+          WHERE (a.artist_id = @a OR t.id IN (SELECT track_id FROM track_artists WHERE artist_id = @a))
             AND t.duration_ms >= 60000 AND ${OWNED}`,
       )
-      .all(artistId) as SongRow[];
+      .all({ a: artistId }) as SongRow[];
     return rows.filter((r) => (spotifyOk || r.source === 'local') && !isInterludeTitle(r.title));
   }
 

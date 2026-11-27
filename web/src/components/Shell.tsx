@@ -18,6 +18,7 @@ import { TrackContextMenu } from './TrackMenu';
 import { NowPlaying } from './player/NowPlaying';
 import { MiniPlayer } from './player/MiniPlayer';
 import { NowPlayingBar } from './player/NowPlayingBar';
+import { RabbitTrail } from './RabbitTrail';
 import { QueueDrawer } from './player/Queue';
 import { Sidebar } from './Sidebar';
 import { Toast } from './Toast';
@@ -92,6 +93,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <ScrollRootContext.Provider value={main}>{children}</ScrollRootContext.Provider>
         </main>
       </div>
+      <RabbitTrail />
       {desktop ? <NowPlayingBar /> : (<><MiniPlayer /><MobileTabs /></>)}
       {!desktop && <UpdateChip className="chip--float" />}
       <QueueDrawer />

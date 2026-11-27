@@ -98,6 +98,8 @@ describe('dusty shelf', () => {
     const res = h.dusty();
     expect(res.songs).toHaveLength(1);
     expect(res.songs[0]).toMatchObject({ trackId: 'l:b2', liked: true, reason: 'in your Liked Songs, not played here yet' });
+    db.prepare("UPDATE playlist_tracks SET added_at = ? WHERE track_id = 'l:b2'").run(Date.UTC(2021, 2, 9));
+    expect(h.dusty().songs[0]!.reason).toBe('liked in March 2021, not played here yet');
   });
 
   it('caps songs per album and respects the limit', () => {

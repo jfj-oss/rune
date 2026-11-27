@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { BookOpen, MoreHorizontal, Play, Radio, Shuffle } from 'lucide-react';
+import { BookOpen, MoreHorizontal, Play, Rabbit, Radio, Shuffle } from 'lucide-react';
 import { useParams, Link } from 'react-router-dom';
 import { api, coverSrc } from '../api';
 import { AlbumCard, CardSkeleton } from '../components/AlbumCard';
@@ -18,6 +18,7 @@ import { encId, plural } from '../lib/format';
 import { textPreview } from '../lib/previews';
 import { startRadio } from '../lib/radio';
 import { usePreview } from '../store/preview';
+import { useRabbit } from '../store/rabbit';
 
 export default function ArtistPage() {
   const id = decodeURIComponent(useParams().id ?? '');
@@ -88,6 +89,7 @@ export default function ArtistPage() {
               <div className="ahero__actions">
                 <button className="btn btn--primary" onClick={() => void playAlbums(ids)}><Play size={18} fill="currentColor" /> Play</button>
                 <button className="btn" onClick={() => void playAlbums(ids, { shuffle: true })}><Shuffle size={17} /> Shuffle</button>
+                <button className="btn" title="Wander from artist to artist, steering with thumbs" onClick={() => void useRabbit.getState().start('artist', a.id)}><Rabbit size={17} /> Rabbit hole</button>
                 {hasLocal && (
                   <Popover
                     placement="bottom-start"

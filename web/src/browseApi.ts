@@ -1,6 +1,6 @@
 // API client for the browse + history + frame-check routes. Kept apart from api.ts so the
 // parallel Spotify/playlists/search work does not collide with it.
-import type { AlbumSummary, HistoryPlayRequest, Page, RecentAlbum, RediscoverAlbum } from '@liner/shared';
+import type { AlbumSummary, DustyResponse, HistoryPlayRequest, Page, RecentAlbum, RediscoverAlbum } from '@liner/shared';
 import { isMock } from './api';
 import type { BrowseTrack, GenreAlbumQuery, GenreFacet, LabelFacet, TrackQuery, YearFacet } from './lib/types';
 
@@ -49,6 +49,11 @@ export const browseApi = {
   async historyRediscover(limit = 8, olderThanDays = 90): Promise<RediscoverAlbum[]> {
     if (isMock) return (await mock()).mockBrowse.historyRediscover(limit);
     return get(`/history/rediscover${qs({ limit, olderThanDays })}`);
+  },
+  /** Loved but not played lately: songs and albums, each with a one-line reason. */
+  async historyDusty(songLimit = 25, albumLimit = 12, olderThanDays = 180): Promise<DustyResponse> {
+    if (isMock) return (await mock()).mockBrowse.historyDusty(albumLimit);
+    return get(`/history/dusty${qs({ limit: songLimit, albumLimit, olderThanDays })}`);
   },
   /** Fire-and-forget report of a browser-zone listen; the server decides whether it counts. */
   historyPlayed(body: HistoryPlayRequest, opts?: { keepalive?: boolean }): Promise<void> {
