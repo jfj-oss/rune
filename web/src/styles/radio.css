@@ -109,3 +109,29 @@
   .seek--np .wave { height: 46px; }
   .rcard__name { margin-top: 9px; font-size: 13.5px; }
 }
+
+/* Rabbit hole radio: the trail of artists, floating above the player bar (desktop) or the mini player (phone). */
+.rabbit { position: fixed; z-index: 39; left: calc(var(--side-w) + 16px); right: 16px; bottom: calc(var(--npbar-h) + 8px); padding: 8px 12px 6px; border-radius: 14px; background: rgba(8, 8, 18, 0.78); -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 10px 30px -8px rgba(0, 0, 0, 0.6); }
+.shell--collapsed .rabbit { left: calc(var(--side-w-collapsed) + 16px); }
+.shell--mobile .rabbit { left: calc(8px + var(--safe-l)); right: calc(8px + var(--safe-r)); bottom: calc(var(--tabs-h) + var(--safe-b) + var(--mini-h) + 16px); z-index: 47; }
+.rabbit--inline { position: static; margin: 14px 0 4px; padding: 8px 4px 2px; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.rabbit__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rabbit__label { flex: none; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); }
+.rabbit__trail { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; margin: 0; padding: 2px 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.rabbit__trail::-webkit-scrollbar { display: none; }
+.rabbit__li { display: flex; align-items: center; gap: 4px; flex: none; }
+.rabbit__arrow { color: var(--text-3); font-size: 12px; }
+.rabbit__chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; color: var(--text-2); background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); white-space: nowrap; }
+.rabbit__chip:hover { background: rgba(255, 255, 255, 0.12); }
+.rabbit__chip.is-now { color: var(--text); background: rgba(143, 124, 255, 0.28); box-shadow: inset 0 0 0 1px var(--accent-2); }
+.rabbit__chip.is-liked { color: var(--accent-2); }
+.rabbit__chip.is-skipped { text-decoration: line-through; opacity: 0.6; }
+.rabbit__chip small { font-size: 10px; color: var(--ok); text-transform: uppercase; letter-spacing: 0.06em; }
+.rabbit__btns { flex: none; display: flex; align-items: center; gap: 2px; }
+.rabbit__btns .btn-icon:disabled { opacity: 0.4; }
+.rabbit__why { margin: 2px 0 0; font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rabbit__why b { color: var(--text); font-weight: 600; }
+.rabbit__note { color: var(--warn); }
+.shell--desktop:has(.rabbit:not(.rabbit--inline)) .main { padding-bottom: calc(var(--npbar-h) + 76px); }
+.shell--mobile:has(.rabbit:not(.rabbit--inline)) .main { padding-bottom: calc(var(--tabs-h) + var(--safe-b) + var(--mini-h) + 96px); }
+@media (prefers-reduced-motion: reduce) { .rabbit__trail { scroll-behavior: auto; } }

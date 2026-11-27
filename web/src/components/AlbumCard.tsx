@@ -18,7 +18,8 @@ export function FormatBadge({ format, source }: { format?: string; source: strin
   );
 }
 
-export function AlbumCard({ album, width, eager }: { album: AlbumSummary; width?: number; eager?: boolean }) {
+/** `note` is an optional one-line reason under the artist (the Dusty shelf says why it is there). */
+export function AlbumCard({ album, width, eager, note }: { album: AlbumSummary; width?: number; eager?: boolean; note?: string }) {
   const { playAlbum } = usePlay();
   return (
     <article className="card" style={width ? { width } : undefined}>
@@ -37,6 +38,7 @@ export function AlbumCard({ album, width, eager }: { album: AlbumSummary; width?
         <Link to={`/artist/${encId(album.artist.id)}`} className="link">{album.artist.name}</Link>
         {album.year ? <span className="card__year"> · {album.year}</span> : null}
       </div>
+      {note && <div className="card__note" title={note}>{note}</div>}
     </article>
   );
 }

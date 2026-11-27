@@ -46,3 +46,41 @@ export interface HistoryPlayResponse {
   /** False when the submitted listen was too short to count as a play. */
   recorded: boolean;
 }
+
+/** A song on the Dusty shelf: loved once, not played lately. */
+export interface DustySong {
+  trackId: Id;
+  albumId: Id;
+  title: string;
+  artistName: string;
+  albumTitle: string;
+  /** Plays counted in rune's history (0 for a liked song never played here). */
+  plays: number;
+  lastPlayedAt: number | null;
+  liked: boolean;
+  /** Higher = more loved. Only the order matters. */
+  score: number;
+  /** One short human line: "played 34 times, last in March 2026". */
+  reason: string;
+}
+
+/** An album on the Dusty shelf. */
+export interface DustyAlbum {
+  albumId: Id;
+  title: string;
+  artistName: string;
+  plays: number;
+  lastPlayedAt: number | null;
+  score: number;
+  reason: string;
+}
+
+/** GET /history/dusty */
+export interface DustyResponse {
+  /** Nothing played within this many days counts as dusty. */
+  windowDays: number;
+  songs: DustySong[];
+  albums: DustyAlbum[];
+  /** True when there is so little history that the shelf leans on liked songs. */
+  thin: boolean;
+}

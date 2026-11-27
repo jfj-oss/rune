@@ -701,6 +701,11 @@ export function isInterlude(track: TrackInfo): boolean {
   return INTERLUDE_RE.test(track.title) || FILLER_RE.test(track.title);
 }
 
+/** Title-only version of isInterlude, for callers that have no TrackInfo. */
+export function isInterludeTitle(title: string): boolean {
+  return INTERLUDE_RE.test(title) || FILLER_RE.test(title);
+}
+
 export function playable(track: TrackInfo): boolean {
   return track.durationMs >= MIN_TRACK_MS && !isInterlude(track);
 }

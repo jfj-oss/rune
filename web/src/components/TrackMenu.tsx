@@ -1,13 +1,15 @@
-import { Disc3, ListEnd, ListStart, Radio, User, Waves } from 'lucide-react';
+import { Disc3, ListEnd, ListStart, Rabbit, Radio, User, Waves } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { contextMenuPosition } from '../lib/newSongs';
 import { encId } from '../lib/format';
+import { isLiveTrack } from '../lib/listenTypes';
 import { startRadio } from '../lib/radio';
 import type { PlayItem } from '../lib/types';
 import { useDiscoverUi } from '../store/discoverUi';
 import { usePlayer } from '../store/player';
+import { useRabbit } from '../store/rabbit';
 import { AddToPlaylistItem } from './AddToPlaylist';
 import { LikedMenuItem } from './Liked';
 import { MenuItem } from './Popover';
@@ -26,6 +28,7 @@ export function TrackMenuItems({ item, close, extra, hideLiked }: { item: PlayIt
     <div role="menu" className="menu">
       <MenuItem icon={<Radio size={16} />} onClick={() => { close(); openRadio(item); }}>Song radio · new to you</MenuItem>
       {item.track.source === 'local' && <MenuItem icon={<Waves size={16} />} onClick={() => { close(); void startRadio('track', item.track.id); }}>Start radio from your library</MenuItem>}
+      {item.track.artists[0] && !isLiveTrack(item.track) && <MenuItem icon={<Rabbit size={16} />} onClick={() => { close(); void useRabbit.getState().start('track', item.track.id); }}>Rabbit hole from here</MenuItem>}
       <MenuItem icon={<ListStart size={16} />} onClick={() => { close(); void enqueueItems([item], true); }}>Play next</MenuItem>
       <MenuItem icon={<ListEnd size={16} />} onClick={() => { close(); void enqueueItems([item]); }}>Add to queue</MenuItem>
       <AddToPlaylistItem close={close} target={{ what: item.track.title, resolve: () => [item] }} />

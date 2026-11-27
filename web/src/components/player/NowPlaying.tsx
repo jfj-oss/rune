@@ -1,3 +1,4 @@
+import { RabbitTrail } from '../RabbitTrail';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ListMusic, ListPlus } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, type TouchEvent } from 'react';
@@ -193,6 +194,7 @@ export function NowPlaying() {
           ))}
           {reason && <p className="np__reason">Radio pick — {reason}</p>}
 
+          <RabbitTrail inline />
           <SeekBar className="seek--np" buckets={800} />
           <div className="np__transport"><Transport big /></div>
           <div className="np__vol"><VolumeControl /></div>

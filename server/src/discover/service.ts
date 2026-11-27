@@ -27,6 +27,7 @@ import type {
   FeedGroup,
   FeedResponse,
   RawCandidate,
+  DiscoverStatus,
   SimilarResponse,
 } from './types.js';
 
@@ -62,6 +63,11 @@ export class DiscoverNotFoundError extends Error {
   }
 }
 
+export interface SimilarArtistsResult {
+  source: 'listenbrainz' | 'lastfm' | null;
+  artists: { name: string; mbid?: string; score: number }[];
+}
+
 export interface DebugCandidate {
   kind: 'recording' | 'artist';
   title: string;
@@ -82,6 +88,16 @@ export interface DiscoverModule {
   similar(trackId: string, opts?: { limit?: number }): Promise<SimilarResponse>;
   feed(opts?: { limit?: number; refresh?: boolean }): Promise<FeedResponse>;
   dismiss(trackId: string): Promise<void>;
+  /**
+   * Artists similar to one artist: ListenBrainz first (the MBID is looked up on MusicBrainz when unknown), Last.fm when
+   * ListenBrainz knows nothing and a key is configured. No Spotify call. `source` is null when neither had anything.
+   */
+  similarArtists(artist: { name: string; mbid?: string }, limit?: number): Promise<SimilarArtistsResult>;
+  /**
+   * Up to `count` of an artist's Spotify top songs the user does not own, through the budgeted gateway. Used by
+   * rabbit hole radio only when nothing by the artist is owned. Never throws: a block or an outage is a `status`.
+   */
+  newSongsBy(artistName: string, count?: number): Promise<{ status: DiscoverStatus; items: DiscoverItem[] }>;
   /** LB candidates for a seed, no Spotify calls. Used by the offline self-check. */
   debugCandidates(trackId: string): Promise<DebugCandidates>;
   budget: SpotifyDiscoverBudget;
@@ -948,7 +964,56 @@ export function createDiscover(
     return { seed, candidates };
   }
 
-  return { similar, feed, dismiss, debugCandidates, budget };
+  // ---------- rabbit hole helpers ----------
+
+  async function similarArtists(artist: { name: string; mbid?: string }, limit = 25): Promise<SimilarArtistsResult> {
+    let mbid = artist.mbid;
+    if (!mbid && artist.name) mbid = await mb.searchArtist(artist.name).catch(() => undefined);
+    const fromLb = await lb.similarArtists(mbid, limit);
+    const lbRows = fromLb
+      .filter((a) => !!(a.name ?? a.artist_name))
+      .map((a) => ({ name: (a.name ?? a.artist_name)!, mbid: a.artist_mbid, score: a.score ?? 0 }));
+    if (lbRows.length) return { source: 'listenbrainz', artists: lbRows };
+    if (lastfm && artist.name) {
+      const rows = await lastfm.similarArtists(artist.name, limit);
+      const mapped = rows
+        .filter((a) => !!a.name)
+        .map((a) => ({ name: a.name, ...(a.artistMbid ? { mbid: a.artistMbid } : {}), score: a.score ?? a.match ?? 0 }));
+      if (mapped.length) return { source: 'lastfm', artists: mapped };
+    }
+    return { source: null, artists: [] };
+  }
+
+  async function newSongsBy(artistName: string, count = 2): Promise<{ status: DiscoverStatus; items: DiscoverItem[] }> {
+    if (!gateway || !spotifyUsable() || !artistName.trim()) return { status: 'unavailable', items: [] };
+    try {
+      const found = await gateway.findArtist(artistName);
+      if (!found) return { status: 'empty', items: [] };
+      const tracks = await gateway.topTracks(found, 10);
+      const index = ownedIndex();
+      const chosen: CandidateWithTrack[] = [];
+      for (const track of tracks) {
+        const candidate: CandidateWithTrack = {
+          track,
+          rawTitle: track.name,
+          rawArtist: artistName,
+          score: 0,
+          reason: `new to you: ${artistName}`,
+        };
+        if (isCandidateOwned(index, candidate)) continue;
+        chosen.push(candidate);
+        if (chosen.length >= count) break;
+      }
+      const items = persistCandidates(chosen);
+      return { status: items.length ? 'ok' : 'empty', items };
+    } catch (err) {
+      if (err instanceof DiscoverBlockedError) return { status: 'rate_limited', items: [] };
+      log('discover: songs by artist failed', err);
+      return { status: 'unavailable', items: [] };
+    }
+  }
+
+  return { similar, feed, dismiss, debugCandidates, similarArtists, newSongsBy, budget };
 }
 
 function clamp(n: number, min: number, max: number): number {
