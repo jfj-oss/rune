@@ -58,6 +58,7 @@ import { parsePlayerCommand, parseTabReport } from './playerCommand.js';
 import { createLoudness, ensureLoudnessSchema, registerLoudnessRoutes } from '../loudness/index.js';
 import { albumNotHiddenSql, ensureDupesSchema, registerDupesRoutes } from '../library/dupes.js';
 import { createRadio, registerRadioRoutes } from '../radio/index.js';
+import { createRabbit, registerRabbitRoutes } from '../rabbit/index.js';
 import {
   PlaylistConflictError,
   getPlaylistDetail,
@@ -911,6 +912,16 @@ export async function buildApp(db: Db, cfg: Config, opts: AppOptions = {}): Prom
   }
   if (driver) wireQueueEnd(driver);
 
+  // Rabbit hole radio: artist-to-artist trail, steered by thumbs. The session and the queue are the server's.
+  const rabbit = createRabbit({
+    db,
+    zoneFor: (id) => zoneFor(id),
+    similarArtists: (artist, limit) => discover.similarArtists(artist, limit),
+    newSongsBy: (name, count) => discover.newSongsBy(name, count),
+    radioFromArtist: (id, count) => radio.planFromArtist(id, count),
+    log: (obj, msg) => app.log.warn(obj, msg),
+  });
+
   // ---------- browser zones: one server queue per browser ("browser:<id>"), made when a page first talks to it. The tab
   // sounds it (play/tabOutput.ts) and reports back; nothing else about the queue lives in the page.
   const browserZones = new Map<Zone, { queue: QueueDriver; tab: TabOutput }>();
@@ -1161,6 +1172,7 @@ export async function buildApp(db: Db, cfg: Config, opts: AppOptions = {}): Prom
       registerLoudnessRoutes(r, loudness);
       registerDupesRoutes(r, db);
       registerRadioRoutes(r, radio);
+      registerRabbitRoutes(r, rabbit);
       registerRadioStationRoutes(r, iradio);
       registerMyPlaylistRoutes(r, db, {
         dataDir: cfg.dataDir,
@@ -1741,6 +1753,7 @@ export async function buildApp(db: Db, cfg: Config, opts: AppOptions = {}): Prom
     },
     mpv: pc,
     extra: [
+      { name: 'rabbit-close', run: () => rabbit.close() },
       { name: 'peaks-close', run: () => peaks.close() },
       { name: 'iradio-close', run: () => iradio.close() },
       { name: 'playback-log-close', run: () => playbackLog.close() },

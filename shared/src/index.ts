@@ -254,3 +254,4 @@ export * from './history.js';
 
 // ---------- The one queue (pure logic; used by the server's zones and the browser's mock mode) ----------
 export * from './queue.js';
+export * from './rabbit.js';

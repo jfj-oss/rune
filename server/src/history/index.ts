@@ -4,6 +4,7 @@
 //   registerHistoryRoutes(app, history) adds:
 //     GET  /history/recent?limit=
 //     GET  /history/rediscover?limit=&olderThanDays=
+//     GET  /history/dusty?limit=&albumLimit=&olderThanDays=   (loved, not played lately; see dusty.ts)
 //     GET  /history/stats/:id
 //     POST /history/played   { trackId, zone, startedAt?, playedMs, completed? }
 //
@@ -19,9 +20,11 @@ import type {
   PlayerState,
   RecentAlbum,
   RediscoverAlbum,
+  DustyResponse,
 } from '@liner/shared';
 import type { Db } from '../db/index.js';
 import { PlayCounter, playThreshold, type RecordedPlay } from './plays.js';
+import { dusty as buildDusty } from './dusty.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RECENT_LIMIT = 20;
@@ -57,6 +60,8 @@ export interface HistoryService {
   recentAlbums(limit?: number): RecentAlbum[];
   /** Albums played before `olderThanDays` ago, plus never-played albums. */
   rediscover(limit?: number, olderThanDays?: number): RediscoverAlbum[];
+  /** Loved but not played lately: songs + albums with a reason each (GET /history/dusty). */
+  dusty(opts?: { limit?: number; albumLimit?: number; olderThanDays?: number }): DustyResponse;
   /** Plays for an album id or a track id. */
   stats(id: string): HistoryStats;
   /** Resolve a track for POST /history/played (null when unknown). */
@@ -193,6 +198,10 @@ export function createHistory(db: Db, opts: HistoryOptions = {}): HistoryService
       return rows.slice(0, clampLimit(limit, DEFAULT_REDISCOVER_LIMIT));
     },
 
+    dusty(o = {}) {
+      return buildDusty(db, { now: now(), windowDays: o.olderThanDays, songLimit: o.limit, albumLimit: o.albumLimit });
+    },
+
     stats(id) {
       const row = statsStmt.get(id, id) as { plays: number; lastPlayedAt: number | null };
       return { plays: row.plays, lastPlayedAt: row.lastPlayedAt ?? null };
@@ -234,6 +243,14 @@ export function registerHistoryRoutes(app: FastifyInstance, history: HistoryServ
       );
     },
   );
+
+  app.get<{ Querystring: { limit?: string; albumLimit?: string; olderThanDays?: string } }>('/history/dusty', async (request) => {
+    return history.dusty({
+      limit: parseNumber(request.query.limit),
+      albumLimit: parseNumber(request.query.albumLimit),
+      olderThanDays: parseNumber(request.query.olderThanDays),
+    });
+  });
 
   app.get<{ Params: { id: string } }>('/history/stats/:id', async (request) => {
     return history.stats(request.params.id);
