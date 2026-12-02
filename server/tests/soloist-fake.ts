@@ -143,6 +143,8 @@ export class FakeSoloist {
   /** Soloist becomes the device that plays (its own play, `activate`, or picked in a Spotify app). */
   /** On `activate`, report the other device's song as now playing here first (what real Spotify does). */
   resumeOnActivate = false;
+  /** On a `play`, report this song as sounding first (real Spotify resumes the session's last song for a moment, active or not). */
+  leftoverOnPlay: string | null = null;
 
   private becomeActive(): void {
     this.elsewhere = false;
@@ -239,6 +241,10 @@ export class FakeSoloist {
           this.currentSource = 'context';
           this.playedAt = this.now();
           this.becomeActive();
+          if (this.leftoverOnPlay) {
+            this.broadcast({ type: 'track_changed', item: this.entity(this.leftoverOnPlay) });
+            this.broadcast({ type: 'playback_changed', status: 'playing' });
+          }
           this.songChanged();
         } else if (this.item) {
           this.status = 'playing';

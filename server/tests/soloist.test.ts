@@ -642,6 +642,24 @@ describe('SoloistZone while another Spotify device plays', () => {
     client.close();
   });
 
+  it('a play while Soloist already holds the session: the old song Spotify resumes for a moment first is not a takeover either (the queue is not parked)', async () => {
+    const client = await connected();
+    const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems, output: () => 'pc' });
+    await zone.command({ type: 'play', trackIds: ['sp:x'], startIndex: 0 });
+    await until(() => client.view.isActive);
+    // (a local song played in between, or a skip: Soloist is ours, nothing is taking it over)
+    fake.leftoverOnPlay = 'spotify:track:leftover';
+    await zone.command({ type: 'play', trackIds: ['sp:a', 'sp:b'], startIndex: 0 });
+    await until(() => fake.item === 'spotify:track:a');
+    await new Promise((r) => setTimeout(r, 1000));
+    fake.leftoverOnPlay = null;
+    expect(zone.adopted()).toBeNull();
+    expect(zone.state().queue.map((q) => q.track.id)).toEqual(['sp:a', 'sp:b']);
+    expect(zone.state()).toMatchObject({ status: 'playing', index: 0 });
+    await zone.close();
+    client.close();
+  });
+
   it('Soloist picked in a Spotify app after another device played is followed again', async () => {
     const client = await connected();
     const zone = new SoloistZone({ queueAheadMs: Infinity, link: client, loadItems: loadKnown, output: () => 'pc' });

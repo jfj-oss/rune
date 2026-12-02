@@ -94,7 +94,7 @@ const OWN_PLAY_GRACE_MS = 2000;
 /** How long after rune's own play a same-titled song under another id counts as Spotify relinking rune's song. */
 const RELINK_WINDOW_MS = 15_000;
 /**
- * While rune starts a song (taking the session over from another device, then the play): Spotify first resumes whatever
+ * While rune starts a song (taking the session over from another device if need be, then the play): Spotify first resumes whatever
  * that session last played, for a moment, before rune's song lands. A song that is not rune's in this window is that
  * leftover, never a takeover (adopting it parked the pc queue: the bar showed "paused 0:00" while the song played).
  */
@@ -371,8 +371,9 @@ export class SoloistZone implements PlaybackZone {
     // Another Connect device holds the session (playing or paused): Soloist's commands would act on THAT device, so it
     // is made the active device first. With nothing active anywhere, a play alone does that.
     const takeover = !this.deps.link.view.isActive && this.deps.link.view.status !== 'idle';
-    // (only when rune takes the session over: that is when Spotify first resumes the other device's song)
-    this.startingAt = takeover ? this.now() : Number.NEGATIVE_INFINITY;
+    // Spotify resumes the session's last song for a moment before rune's own lands, whether rune takes the session over
+    // or already holds it (a local song in between, a skip, a new list): the grace covers every start of rune's own.
+    this.startingAt = this.now();
     if (takeover) await this.deps.link.send({ command: 'activate' }).catch((err) => this.deps.log?.({ err: String(err) }, 'soloist: could not become the active device'));
     else await this.ensureModes();
     this.adoptedSong = null;
@@ -574,7 +575,11 @@ export class SoloistZone implements PlaybackZone {
         const fromQueue = !!id && head?.id === id && head.source === 'queue';
         if (id && head?.id === id) this.soloistUpcoming = this.soloistUpcoming.slice(1);
         // rune's own song is on: the leftover window of a session takeover is over
-        if (id && id === this.expected) this.startingAt = Number.NEGATIVE_INFINITY;
+        if (id && id === this.expected) {
+          this.startingAt = Number.NEGATIVE_INFINITY;
+          // (a leftover song held for Soloist's word before rune's own landed is superseded by it)
+          if (this.pending && this.pending.id !== id && !this.pending.left) this.dropPending();
+        }
         this.onTrack(id, { fromQueue });
         return;
       }
