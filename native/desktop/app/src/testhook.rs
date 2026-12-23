@@ -9,6 +9,7 @@
 //!   {"cmd":"click","x","y","n"}                  a real left click at window pixels (mouse move, down, up through the window's own input path); n clicks
 //!   {"cmd":"size","w","h"}                       resize the window (logical px)
 //!   {"cmd":"backdrop","mode":"dither-custom"}    pick the Background (the saved ids)
+//!   {"cmd":"video_colour","colour":"heat"}       colour the Video loop (the saved ids)
 //!   {"cmd":"picker","well":"mid|light","do":"open|close|pick|hex","h","s","v","hex"}   the Custom colour picker: open its popover, drag to an HSV, type a hex
 //!   {"cmd":"queue","open":true}  {"cmd":"scroll","dy":px}  {"cmd":"bench","steps":N,"dy":px,"ms":16}   (frame intervals while scrolling)
 use crate::rune::*;
@@ -163,6 +164,7 @@ impl Rune {
                 return;
             }
             "backdrop" => { match crate::dither::Mode::from_id(&s("mode")) { Some(m) => { let p = self.foil; self.set_foil(crate::backdrop::Prefs { mode: m, ..p }, cx); json!({"ok": true}) } None => json!({"error": "no such backdrop"}) } }
+            "video_colour" => { match crate::dither::VideoColour::from_id(&s("colour")) { Some(c) => { let p = self.foil; self.set_foil(crate::backdrop::Prefs { video_colour: c, ..p }, cx); json!({"ok": true}) } None => json!({"error": "no such video colour"}) } }
             "picker" => {
                 let k = if s("well") == "light" { CWell::Light } else { CWell::Mid };
                 let (h, sat, val, hex) = (n("h") as f32, n("s") as f32, n("v") as f32, s("hex"));

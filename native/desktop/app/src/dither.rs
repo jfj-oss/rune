@@ -173,6 +173,34 @@ impl Mode {
     pub fn is_dither(self) -> bool { !matches!(self, Mode::Foil | Mode::Off | Mode::Video) }
 }
 
+/// The colouring of the Video loop (Settings -> Background).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum VideoColour { #[default] Original, Heat, Hue(Hue), Custom }
+
+impl VideoColour {
+    pub fn all() -> Vec<VideoColour> {
+        let mut v = vec![VideoColour::Original, VideoColour::Heat];
+        v.extend(Hue::ALL.iter().map(|&h| VideoColour::Hue(h)));
+        v.push(VideoColour::Custom);
+        v
+    }
+    pub fn id(self) -> &'static str {
+        match self { VideoColour::Original => "original", VideoColour::Heat => "heat", VideoColour::Custom => "custom", VideoColour::Hue(h) => h.name() }
+    }
+    pub fn from_id(s: &str) -> Option<VideoColour> { VideoColour::all().into_iter().find(|c| c.id() == s) }
+    pub fn label(self) -> String { let n = match self { VideoColour::Heat => "heatmap", c => c.id() }; format!("{}{}", n[..1].to_uppercase(), &n[1..]) }
+    /// The colours a pixel is mapped to by its brightness, darkest first, as (brightness 0..255, colour); None leaves the picture alone.
+    pub fn stops(self, custom: Palette) -> Option<Vec<(u8, Rgb)>> {
+        let duo = |p: Palette| vec![(0, hex(0)), (100, p.mid), (200, p.light), (255, lerp_rgb(p.light, hex(0xffffff), 0.6))];
+        match self {
+            VideoColour::Original => None,
+            VideoColour::Heat => Some(vec![(0, hex(0)), (50, hex(0x1b0c6b)), (100, hex(0x8a1a8f)), (150, hex(0xe0303a)), (195, hex(0xff8c1a)), (230, hex(0xffe23d)), (255, hex(0xffffff))]),
+            VideoColour::Hue(h) => Some(duo(h.palette())),
+            VideoColour::Custom => Some(duo(custom)),
+        }
+    }
+}
+
 /// What decides the dither colour (`Ambient.tsx`): the mode, the Custom pair, the playing album's palette and the open album page's.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Input {

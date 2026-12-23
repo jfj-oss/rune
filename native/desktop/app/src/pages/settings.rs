@@ -190,7 +190,30 @@ impl Rune {
             }
         }
         let mut background = card("Background", "palette").child(muted("Foil waves are the default. The Dither backgrounds are the web's: black and one colour, in fine dots. Video loop plays backdrop.mp4 from rune's data folder (needs ffmpeg).")).child(modes);
-        if current == crate::dither::Mode::Custom {
+        let video = current == crate::dither::Mode::Video;
+        if video {
+            use crate::dither::VideoColour;
+            let all = VideoColour::all();
+            let mut chips = v_flex().gap(px(6.)).pt(px(6.)).child(muted("Video colour"));
+            for three in all.chunks(3) {
+                let mut r = h_flex().gap(px(6.));
+                for &vc in three {
+                    let on = vc == fp.video_colour;
+                    let dot = match vc { VideoColour::Original => 0xff8f9a, VideoColour::Heat => 0xff8c1a, VideoColour::Hue(h) => rgb_u32(h.palette().light), VideoColour::Custom => rgb_u32(fp.custom.light) };
+                    let label = vc.label();
+                    r = r.child(h_flex().id(SharedString::from(format!("st-video-{}", vc.id()))).role(Role::RadioButton).aria_label(label.clone()).aria_toggled(if on { Toggled::True } else { Toggled::False })
+                        .flex_1().min_w_0().h(px(34.)).px(px(10.)).gap(px(8.)).items_center().rounded(px(10.)).border_1().border_color(if on { c(ACCENT) } else { line() }).cursor_pointer()
+                        .text_size(px(13.)).text_color(if on { c(TEXT) } else { c(TEXT2) }).hover(|d| d.bg(wh(0.06)))
+                        .child(div().size(px(12.)).flex_none().rounded_full().bg(c(dot)))
+                        .child(div().flex_1().min_w_0().truncate().child(label))
+                        .on_click(cx.listener(move |this, _, _, cx| { let p = this.foil; this.set_foil(crate::backdrop::Prefs { video_colour: vc, ..p }, cx); })));
+                }
+                for _ in three.len()..3 { r = r.child(div().flex_1().min_w_0()); }
+                chips = chips.child(r);
+            }
+            background = background.child(chips);
+        }
+        if current == crate::dither::Mode::Custom || (video && fp.video_colour == crate::dither::VideoColour::Custom) {
             let hexbox = |k: crate::rune::CWell, input: &Entity<InputState>, name: &str, sub: &str, col: crate::dither::Rgb, cx: &mut Context<Self>| {
                 let open = self.picker.as_ref().is_some_and(|p| p.0 == k);
                 let tag = if k == crate::rune::CWell::Mid { "mid" } else { "light" };
@@ -224,7 +247,7 @@ impl Rune {
                     })));
             }
             background = background.child(v_flex().gap(px(10.)).pt(px(6.))
-                .child(hexbox(crate::rune::CWell::Mid, &self.custom_mid_in, "Base", "Most of the dots", fp.custom.mid, cx))
+                .child(hexbox(crate::rune::CWell::Mid, &self.custom_mid_in, "Base", if video { "Mid tones" } else { "Most of the dots" }, fp.custom.mid, cx))
                 .child(hexbox(crate::rune::CWell::Light, &self.custom_light_in, "Highlights", "The brightest parts", fp.custom.light, cx))
                 .child(presets));
         }

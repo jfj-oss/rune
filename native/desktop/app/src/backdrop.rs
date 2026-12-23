@@ -13,7 +13,7 @@
 //! they can be seen: never with the backdrop off, never under "Reduce effects" (one still frame), and, with "Battery saver"
 //! (on by default here), never while the window is not the active one (minimised, hidden or behind another). A paused backdrop
 //! only wakes twice a second.
-use crate::dither::{self, Input, Mode, Palette};
+use crate::dither::{self, Input, Mode, Palette, VideoColour};
 use crate::foil;
 use crate::video;
 use crate::theme::*;
@@ -32,6 +32,8 @@ pub struct Prefs {
     pub mode: Mode,
     /// "Dither · Custom": the base dots and the highlights.
     pub custom: Palette,
+    /// How the Video loop is coloured.
+    pub video_colour: VideoColour,
     /// Reduce effects: one still frame, no animation.
     pub reduce: bool,
     /// Battery saver: hold still while another window has focus.
@@ -41,7 +43,7 @@ pub struct Prefs {
     pub software: bool,
 }
 
-impl Default for Prefs { fn default() -> Self { Prefs { mode: Mode::Foil, custom: dither::custom_palette(dither::DEFAULT_CUSTOM.0, dither::DEFAULT_CUSTOM.1), reduce: false, saver: true, software: false } } }
+impl Default for Prefs { fn default() -> Self { Prefs { mode: Mode::Foil, custom: dither::custom_palette(dither::DEFAULT_CUSTOM.0, dither::DEFAULT_CUSTOM.1), video_colour: VideoColour::Original, reduce: false, saver: true, software: false } } }
 
 impl Prefs {
     /// Is anything drawn at all (every mode but Off)?
@@ -116,6 +118,10 @@ fn rgba(c: [f32; 3], a: f32) -> Hsla {
     Rgba { r: c[0] / 255.0, g: c[1] / 255.0, b: c[2] / 255.0, a: a.clamp(0.0, 1.0) }.into()
 }
 
+fn send_colour(tx: &Sender<video::Ctl>, p: Prefs) {
+    let _ = tx.send(video::Ctl::Colour(p.video_colour.stops(p.custom).map(|s| video::lut(&s))));
+}
+
 enum Job { Dust(usize, usize), Waves { w: usize, h: usize, scale: f32, t: f32, cols: Arc<Vec<foil::Col>> } }
 enum Done { Dust { w: usize, h: usize, bytes: Vec<u8> }, Fade { w: usize, h: usize, bytes: Vec<u8> }, Waves { w: usize, h: usize, bytes: Vec<u8> } }
 
@@ -145,6 +151,8 @@ pub struct Backdrop {
     vtx: Sender<video::Ctl>,
     video: Option<(Arc<RenderImage>, u32, u32)>,
     video_sent: (Option<(u32, u32)>, Option<bool>),
+    /// the frame on screen has an old colouring
+    video_stale: bool,
     _tasks: Vec<Task<()>>,
 }
 
@@ -172,6 +180,7 @@ impl Backdrop {
         let (vtx, vrx) = channel::<video::Ctl>();
         let (vftx, mut vfrx) = futures::channel::mpsc::unbounded::<video::Frame>();
         video::spawn(vrx, vftx);
+        send_colour(&vtx, prefs);
         let vrecv = cx.spawn_in(window, async move |this, cx| {
             while let Some(f) = vfrx.next().await {
                 if this.update_in(cx, |b, window, cx| b.got_video(f, window, cx)).is_err() { break; }
@@ -183,7 +192,7 @@ impl Backdrop {
         });
         let me = Backdrop {
             prefs, dust: None, fade: None, dust_for: None, waves: None, waves_in_flight: false, cols: Arc::new(vec![]), tx, t: t0, last: Instant::now(),
-            was_animating: false, shown: None, size: (0., 0.), scale: 1., drawn: 0, anim: Rc::new(RefCell::new(Anim { t: t0, last: None, was_live: false, running: false, failed: false, first_paint: None, frozen: std::env::var_os("RUNE_DESKTOP_FOIL_FREEZE").is_some(), cols_w: 0, cols: vec![] })), dither: Rc::new(RefCell::new(DAnim::new(prefs, t0))), vtx, video: None, video_sent: (None, None), _tasks: vec![recv, tick, vrecv],
+            was_animating: false, shown: None, size: (0., 0.), scale: 1., drawn: 0, anim: Rc::new(RefCell::new(Anim { t: t0, last: None, was_live: false, running: false, failed: false, first_paint: None, frozen: std::env::var_os("RUNE_DESKTOP_FOIL_FREEZE").is_some(), cols_w: 0, cols: vec![] })), dither: Rc::new(RefCell::new(DAnim::new(prefs, t0))), vtx, video: None, video_sent: (None, None), video_stale: false, _tasks: vec![recv, tick, vrecv],
         };
         me.publish_logo_palette(); // (a Dither mode's logo has its colour from the first frame)
         me
@@ -198,6 +207,7 @@ impl Backdrop {
 
     fn got_video(&mut self, f: video::Frame, window: &mut Window, cx: &mut Context<Self>) {
         if !self.video_on() { return; }
+        self.video_stale = false;
         let Some(img) = image::RgbaImage::from_raw(f.w, f.h, f.bgra) else { return };
         let new = Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(img)]));
         if let Some((old, ..)) = self.video.replace((new, f.w, f.h)) { let _ = window.drop_image(old); }
@@ -211,7 +221,7 @@ impl Backdrop {
         // (the clip plays at its own size whatever the window's: the GPU fits it, see render_video)
         if self.video_sent.0.is_none() { let _ = self.vtx.send(video::Ctl::Start); self.video_sent.0 = Some((0, 0)); }
         // (Reduce effects: frames only until the first one is on screen, then it holds still)
-        let have = self.video.is_some();
+        let have = self.video.is_some() && !self.video_stale;
         let live = animating(self.prefs, window.is_window_active()) || (self.prefs.reduce && !have);
         if self.video_sent.1 != Some(live) { let _ = self.vtx.send(video::Ctl::Live(live)); self.video_sent.1 = Some(live); }
         if self.video.is_none() { cx.notify(); }
@@ -247,6 +257,10 @@ impl Backdrop {
     pub fn set_prefs(&mut self, p: Prefs, cx: &mut Context<Self>) {
         crate::gen::set_effects(p.on(), p.reduce);
         if p == self.prefs { return; }
+        if (p.video_colour, p.custom) != (self.prefs.video_colour, self.prefs.custom) {
+            send_colour(&self.vtx, p);
+            self.video_stale = true;
+        }
         self.prefs = p;
         crate::theme::set_dither_ui(p.mode.is_dither());
         self.dither.borrow_mut().input.mode = p.mode;
