@@ -686,6 +686,7 @@ export class QueueDriver implements PlaybackZone {
         return;
       }
       case 'failed': {
+        this.deps.log?.({ output: kind, reason: f.reason, message: f.message }, 'driver: the output failed; the queue waits');
         this.closeActive(false);
         this.output = null;
         this.token++;

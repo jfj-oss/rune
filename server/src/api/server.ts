@@ -395,8 +395,13 @@ export async function buildApp(db: Db, cfg: Config, opts: AppOptions = {}): Prom
           ...(typeof opts.soloist === 'object' ? opts.soloist : {}),
         })
       : undefined;
+  let soloistOwned = false;
   soloist?.zone.onChange((state) => {
-    recordHistory(state);
+    // As for the app's zone below: the server-owned queue writes its own plays.
+    const mine = !!driver?.ownsSpotifyApp();
+    if (mine && !soloistOwned) recordHistory({ ...state, status: 'stopped', queue: [], index: -1 });
+    soloistOwned = mine;
+    if (!mine) recordHistory(state);
     broadcast({ type: 'player', state: sanitize(state) });
   });
 

@@ -134,6 +134,8 @@ export class SoloistZone implements PlaybackZone {
   private positionMs = 0;
   /** When `positionMs` was true (the anchor the live position counts from); `updatedAt` is bumped for any change. */
   private anchorAt: number;
+  /** Soloist's position anchor at the last track change: it still describes the song before. */
+  private staleAnchor: SoloistView['position'] = null;
   /** The song rune queued in Soloist after the current one (its queue index), to tell a natural end from a takeover. */
   private queuedNext: { index: number; id: string } | null = null;
   /** The Spotify id Soloist should be playing now; a track_changed to anything else is looked at. */
@@ -569,6 +571,7 @@ export class SoloistZone implements PlaybackZone {
     switch (ev.type) {
       case 'track_changed': {
         this.describe(ev.item);
+        this.staleAnchor = this.deps.link.view.position;
         const id = idOfUri(ev.item?.uri);
         // The song came off the top of Soloist's own queue (the queue_changed saying so comes after this event).
         const head = this.soloistUpcoming[0];
@@ -695,7 +698,8 @@ export class SoloistZone implements PlaybackZone {
     }
     // The song is held until Soloist says who plays it (`confirm`): a snapshot of it decides nothing meanwhile.
     if (this.pending?.id === id) return;
-    if (id === this.expected) { this.revive(live); return; }
+    // The same song listed twice: the queued copy coming off Soloist's queue is a change of song all the same.
+    if (id === this.expected && !(opts.fromQueue && this.queuedNext?.id === id)) { this.revive(live); return; }
     const cur = currentItem(this.q);
     if (this.queuedNext && id === this.queuedNext.id) {
       // The natural end of the current song: Soloist moved on to what rune queued (gapless, same HLS program). The
@@ -945,7 +949,7 @@ export class SoloistZone implements PlaybackZone {
 
   private livePosition(): number {
     const p = this.deps.link.positionMs(this.now());
-    if (p !== null && this.mine && this.status !== 'stopped' && this.expected && idOfUri(this.deps.link.view.item?.uri) === this.expected) return p;
+    if (p !== null && this.deps.link.view.position !== this.staleAnchor && this.mine && this.status !== 'stopped' && this.expected && idOfUri(this.deps.link.view.item?.uri) === this.expected) return p;
     return this.status === 'playing' ? this.positionMs + Math.max(0, this.now() - this.anchorAt) : this.positionMs;
   }
 

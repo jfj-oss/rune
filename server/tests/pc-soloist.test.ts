@@ -459,3 +459,60 @@ describe('the server-owned pc queue with Soloist', () => {
     await t.close();
   });
 });
+
+describe('pc queue keeps following Soloist through loading hiccups', () => {
+  const songs = ['sp:aaa', 'sp:bbb', 'sp:ccc'];
+  const emit = (fake: FakeSoloist, ...statuses: ('paused' | 'buffering' | 'playing' | 'idle')[]) => {
+    for (const status of statuses) {
+      fake.status = status;
+      (fake as unknown as { broadcast(ev: unknown): void }).broadcast({ type: 'playback_changed', status });
+    }
+  };
+  it.each([
+    ['a pause that passes through buffering', ['paused', 'buffering', 'playing'] as const],
+    ['an idle blip while the song loads', ['buffering', 'idle', 'buffering', 'playing'] as const],
+  ])('%s', async (_name, statuses) => {
+    const t = await boot();
+    try {
+      await t.send('pc', { type: 'play', trackIds: songs, startIndex: 0 });
+      await vi.waitFor(async () => expect((await t.state()).status).toBe('playing'));
+      emit(t.fake, ...statuses);
+      await new Promise((r) => setTimeout(r, 100));
+      expect((await t.state()).status).toBe('playing');
+      t.fake.finishTrack();
+      await vi.waitFor(async () => expect((await t.state()).index).toBe(1));
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+describe('pc queue across gapless changes', () => {
+  it('moves through the same song listed twice in a row', async () => {
+    const t = await boot();
+    try {
+      await t.send('pc', { type: 'play', trackIds: ['sp:aaa', 'sp:aaa', 'sp:ccc'], startIndex: 0 });
+      for (const index of [1, 2]) {
+        await until(() => t.fake.queue.length === 1);
+        t.fake.finishTrack();
+        await vi.waitFor(async () => expect((await t.state()).index).toBe(index));
+      }
+    } finally {
+      await t.close();
+    }
+  });
+  it('does not show the previous song\'s time for the next one', async () => {
+    const t = await boot();
+    try {
+      await t.send('pc', { type: 'play', trackIds: ['sp:aaa', 'sp:bbb'], startIndex: 0 });
+      await until(() => t.fake.queue.length === 1);
+      const fake = t.fake as unknown as { broadcast(ev: unknown): void; entity(uri: string): unknown };
+      fake.broadcast({ type: 'position_sync', position: { position_ms: 170_000, timestamp_ms: Date.now(), speed: 1 } });
+      fake.broadcast({ type: 'track_changed', item: fake.entity(t.fake.queue[0]!) });
+      await vi.waitFor(async () => expect((await t.state()).index).toBe(1));
+      expect((await t.state()).positionMs).toBeLessThan(5000);
+    } finally {
+      await t.close();
+    }
+  });
+});

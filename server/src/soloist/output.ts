@@ -20,6 +20,8 @@ export interface SoloistRunOutputDeps {
   log?(obj: unknown, msg: string): void;
 }
 
+const FAIL_AFTER_MS = 5000;
+
 export class SoloistRunOutput implements Output {
   readonly kind = 'spotify' as const;
   private token = 0;
@@ -27,9 +29,15 @@ export class SoloistRunOutput implements Output {
   private run: QueueItem[] = [];
   /** The driver's queue id of the song the zone holds now. */
   private cur: string | null = null;
+  /** The zone's own id of that song, to see it move on to a second copy of the same song. */
+  private zoneCur: string | null = null;
   private last: PlayerState['status'] = 'stopped';
   /** The play is on its way: the zone's states until it lands still describe what it held before. */
   private starting = false;
+  /** The driver was told the song is paused and not since that it plays. */
+  private paused = false;
+  /** Soloist went idle before the song sounded: the start has failed only if it stays so. */
+  private idle: ReturnType<typeof setTimeout> | null = null;
   private readonly facts = new Set<(f: OutputFact) => void>();
   private readonly detailFns = new Set<() => void>();
   private lastDetails = '';
@@ -47,6 +55,8 @@ export class SoloistRunOutput implements Output {
     this.run = run;
     this.cur = null;
     this.last = 'loading';
+    this.paused = false;
+    this.unidle();
     try {
       await this.deps.ensureOutput().catch((err) => this.deps.log?.({ err }, 'soloist output: could not switch the sound to the PC speakers'));
       const zone = this.deps.zone;
@@ -90,6 +100,7 @@ export class SoloistRunOutput implements Output {
     this.active = false;
     this.cur = null;
     this.run = [];
+    this.unidle();
     const s = this.deps.zone.state();
     if (!wasActive && s.status === 'stopped' && s.queue.length === 0) return;
     await this.deps.zone.command({ type: 'clear' });
@@ -119,6 +130,7 @@ export class SoloistRunOutput implements Output {
   }
 
   close(): void {
+    this.unidle();
     this.facts.clear();
     this.detailFns.clear();
   }
@@ -126,7 +138,11 @@ export class SoloistRunOutput implements Output {
   /** The zone keeps queue ids of its own: the driver hears about its songs under the ids it sent. */
   private queueIdOf(item: QueueItem | undefined): string | null {
     if (!item) return null;
-    const hit = this.run.find((q) => q.track.id === item.track.id || (!!q.track.spotifyUri && q.track.spotifyUri === item.track.spotifyUri));
+    const same = (q: QueueItem) => q.track.id === item.track.id || (!!q.track.spotifyUri && q.track.spotifyUri === item.track.spotifyUri);
+    // A song listed twice: the one at or after where the run already is.
+    const from = Math.max(0, this.run.findIndex((q) => q.queueId === this.cur));
+    const moved = item.queueId !== this.zoneCur && !!this.run[from] && same(this.run[from]!);
+    const hit = (moved && this.cur ? this.run.slice(from + 1).find(same) : undefined) ?? this.run.slice(from).find(same) ?? this.run.find(same);
     return hit?.queueId ?? null;
   }
 
@@ -134,11 +150,17 @@ export class SoloistRunOutput implements Output {
     for (const fn of this.facts) fn(f);
   }
 
+  private unidle(): void {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = null;
+  }
+
   private onState(s: PlayerState): void {
     if (!this.active) return;
     const at = this.now();
     const token = this.token;
     const qid = this.queueIdOf(s.queue[s.index]);
+    if (s.status !== 'stopped') this.unidle();
     if (s.status === 'loading') {
       this.last = 'loading';
       return;
@@ -148,8 +170,17 @@ export class SoloistRunOutput implements Output {
       if (this.last !== 'stopped') {
         // Soloist went idle under a song that was sounding: the song ended (the zone's own position stops at its last
         // anchor, so the clock is no help). Stopped before anything sounded: the start failed.
-        if (this.cur && this.last !== 'loading') this.fact({ type: 'ended', token, queueId: this.cur, at, last: true });
-        else this.fact({ type: 'failed', token, queueId: this.cur ?? qid, reason: 'output-failed', message: 'Soloist could not play this song.', at });
+        if (!this.cur || this.last === 'loading') {
+          const queueId = this.cur ?? qid;
+          this.idle ??= setTimeout(() => {
+            this.idle = null;
+            this.active = false;
+            this.last = 'stopped';
+            this.fact({ type: 'failed', token, queueId, reason: 'output-failed', message: 'Soloist could not play this song.', at: this.now() });
+          }, FAIL_AFTER_MS);
+          return;
+        }
+        this.fact({ type: 'ended', token, queueId: this.cur, at, last: true });
         this.active = false;
       }
       this.last = 'stopped';
@@ -192,14 +223,19 @@ export class SoloistRunOutput implements Output {
     if (qid !== this.cur) {
       if (this.cur) this.fact({ type: 'ended', token, queueId: this.cur, at, last: false });
       this.cur = qid;
+      this.zoneCur = s.queue[s.index]!.queueId;
       this.last = s.status;
       this.fact({ type: 'started', token, queueId: qid, positionMs: s.positionMs, at });
-      if (s.status === 'paused') this.fact({ type: 'paused', token, queueId: qid, positionMs: s.positionMs, at });
+      this.paused = s.status === 'paused';
+      if (this.paused) this.fact({ type: 'paused', token, queueId: qid, positionMs: s.positionMs, at });
       return;
     }
-    if (s.status !== this.last) {
-      if (s.status === 'paused' && this.last === 'playing') this.fact({ type: 'paused', token, queueId: qid, positionMs: s.positionMs, at });
-      if (s.status === 'playing' && this.last === 'paused') this.fact({ type: 'resumed', token, queueId: qid, positionMs: s.positionMs, at });
+    if (s.status === 'paused' && !this.paused) {
+      this.paused = true;
+      this.fact({ type: 'paused', token, queueId: qid, positionMs: s.positionMs, at });
+    } else if (s.status === 'playing' && this.paused) {
+      this.paused = false;
+      this.fact({ type: 'resumed', token, queueId: qid, positionMs: s.positionMs, at });
     }
     this.last = s.status;
     const details = JSON.stringify(s.signalPath ?? null);
