@@ -5,6 +5,7 @@
 //! to the window), on one thread, at most [`MAX_FPS`] frames a second. A clip wider than [`MAX_W`] is the one case that is
 //! scaled. The worker paces the frames and only while the backdrop is live; paused, it stops reading, which holds ffmpeg still
 //! on its pipe. No ffmpeg or no file: the backdrop falls back to Foil waves.
+use crate::dither::Rgb;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -64,8 +65,33 @@ pub fn plan(w: u32, h: u32, fps: f64) -> (u32, u32, f64) {
     (dw, dh, if fps.is_finite() && fps > 0.0 { fps.min(MAX_FPS) } else { MAX_FPS })
 }
 
-pub enum Ctl { Start, Live(bool), Stop }
+pub enum Ctl { Start, Live(bool), Colour(Option<Box<Lut>>), Stop }
 pub struct Frame { pub w: u32, pub h: u32, pub bgra: Vec<u8> }
+
+/// The BGR colour of each brightness.
+pub type Lut = [[u8; 3]; 256];
+
+/// The table that runs through `stops` (ascending, from 0 to 255) in straight lines.
+pub fn lut(stops: &[(u8, Rgb)]) -> Box<Lut> {
+    let mut t = Box::new([[0u8; 3]; 256]);
+    for s in stops.windows(2) {
+        let ((a, from), (b, to)) = (s[0], s[1]);
+        for v in a..=b {
+            let k = f64::from(v - a) / f64::from((b - a).max(1));
+            let c = |i: usize| (from[i] + (to[i] - from[i]) * k).round() as u8;
+            t[usize::from(v)] = [c(2), c(1), c(0)];
+        }
+    }
+    t
+}
+
+/// Every pixel of a BGRA picture replaced by the table's colour for its brightness.
+pub fn recolour(bgra: &mut [u8], t: &Lut) {
+    for p in bgra.chunks_exact_mut(4) {
+        let luma = (29 * u32::from(p[0]) + 150 * u32::from(p[1]) + 77 * u32::from(p[2])) >> 8;
+        p[..3].copy_from_slice(&t[luma as usize]);
+    }
+}
 
 /// The worker: `ctl` says when to run and whether frames are wanted; `out` gets them.
 pub fn spawn(ctl: Receiver<Ctl>, out: futures::channel::mpsc::UnboundedSender<Frame>) {
@@ -113,6 +139,7 @@ fn run(ctl: Receiver<Ctl>, out: futures::channel::mpsc::UnboundedSender<Frame>) 
     let mut clip: Option<((u32, u32, f64), (u32, u32, f64))> = None;
     let mut next = Instant::now();
     let mut failures = 0u32;
+    let mut colour: Option<Box<Lut>> = None;
     loop {
         // wait for a command; while frames are wanted, only until the next frame is due
         let msg = if live && on {
@@ -124,6 +151,7 @@ fn run(ctl: Receiver<Ctl>, out: futures::channel::mpsc::UnboundedSender<Frame>) 
             Some(Ctl::Stop) => { stop(&mut child); on = false; clip = None; continue }
             Some(Ctl::Start) => { if !on { on = true; failures = 0; } continue }
             Some(Ctl::Live(l)) => { if l && !live { next = Instant::now(); } live = l; continue }
+            Some(Ctl::Colour(c)) => { colour = c; continue }
             None => {}
         }
         if failures > 3 { live = false; continue } // (a broken file: give up until the mode changes)
@@ -140,6 +168,7 @@ fn run(ctl: Receiver<Ctl>, out: futures::channel::mpsc::UnboundedSender<Frame>) 
         let ok = child.as_mut().and_then(|c| c.stdout.as_mut()).map(|s| s.read_exact(&mut buf).is_ok()).unwrap_or(false);
         if !ok { stop(&mut child); failures += 1; continue }
         failures = 0;
+        if let Some(t) = &colour { recolour(&mut buf, t); }
         if out.unbounded_send(Frame { w, h, bgra: buf }).is_err() { break }
         next += Duration::from_secs_f64(1.0 / dst.2);
         if next < Instant::now() { next = Instant::now() + Duration::from_secs_f64(1.0 / dst.2); } // (fell behind: don't rush)
@@ -156,7 +185,16 @@ pub fn cover(iw: f32, ih: f32, bw: f32, bh: f32) -> (f32, f32, f32, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{cover, parse_probe, plan};
+    use super::{cover, lut, parse_probe, plan, recolour};
+    use crate::dither::{Palette, VideoColour};
+    #[test]
+    fn recolours_by_brightness_and_keeps_black_black() {
+        let heat = lut(&VideoColour::Heat.stops(Palette { mid: [0.; 3], light: [0.; 3] }).unwrap());
+        let mut px = [0, 0, 0, 255, 255, 255, 255, 255, 150, 150, 150, 255];
+        recolour(&mut px, &heat);
+        assert_eq!(px, [0, 0, 0, 255, 255, 255, 255, 255, 0x3a, 0x30, 0xe0, 255]);
+        assert!(VideoColour::Original.stops(Palette { mid: [0.; 3], light: [0.; 3] }).is_none());
+    }
     #[test]
     fn plays_the_clip_at_its_own_size_and_at_most_20_fps() {
         assert_eq!(plan(1920, 1080, 20.0), (1920, 1080, 20.0));

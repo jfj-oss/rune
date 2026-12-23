@@ -141,6 +141,9 @@ struct Saved {
     custom_mid: Option<String>,
     #[serde(default)]
     custom_light: Option<String>,
+    /// the Video loop's colouring (`original`, `heat`, a hue's name, `custom`)
+    #[serde(default)]
+    video_colour: Option<String>,
     /// Settings -> Playback: a desktop notification when the song changes (off by default)
     #[serde(default)]
     notify_track: bool,
@@ -155,10 +158,11 @@ struct Saved {
 impl Saved {
     /// The Settings -> Background choices as the backdrop's preferences. A file from before the Dither backdrops has only `foil_off`.
     fn prefs(&self) -> crate::backdrop::Prefs {
-        use crate::dither::{custom_palette, Mode, DEFAULT_CUSTOM};
+        use crate::dither::{custom_palette, Mode, VideoColour, DEFAULT_CUSTOM};
         let mode = self.backdrop.as_deref().and_then(Mode::from_id).unwrap_or(if self.foil_off { Mode::Off } else { Mode::Foil });
         let custom = custom_palette(self.custom_mid.as_deref().unwrap_or(DEFAULT_CUSTOM.0), self.custom_light.as_deref().unwrap_or(DEFAULT_CUSTOM.1));
-        crate::backdrop::Prefs { mode, custom, reduce: self.effects_reduced, saver: !self.saver_off, software: self.foil_software }
+        let video_colour = self.video_colour.as_deref().and_then(VideoColour::from_id).unwrap_or_default();
+        crate::backdrop::Prefs { mode, custom, video_colour, reduce: self.effects_reduced, saver: !self.saver_off, software: self.foil_software }
     }
 }
 
@@ -547,7 +551,7 @@ impl Rune {
     }
 
     pub fn save_state(&self) {
-        let s = Saved { sidebar_collapsed: self.sidebar_collapsed, view_list: self.view_list, audio_id: self.own_zone.trim_start_matches("browser:").to_string(), zone: self.zone_pref.clone(), foil_off: !self.foil.on(), effects_reduced: self.foil.reduce, saver_off: !self.foil.saver, foil_software: self.foil.software, backdrop: Some(self.foil.mode.id()), custom_mid: Some(crate::dither::to_hex(self.foil.custom.mid)), custom_light: Some(crate::dither::to_hex(self.foil.custom.light)), notify_track: self.notify_track, playlist_own_order: !self.pl_newest_first, window: self.window_saved };
+        let s = Saved { sidebar_collapsed: self.sidebar_collapsed, view_list: self.view_list, audio_id: self.own_zone.trim_start_matches("browser:").to_string(), zone: self.zone_pref.clone(), foil_off: !self.foil.on(), effects_reduced: self.foil.reduce, saver_off: !self.foil.saver, foil_software: self.foil.software, backdrop: Some(self.foil.mode.id()), custom_mid: Some(crate::dither::to_hex(self.foil.custom.mid)), custom_light: Some(crate::dither::to_hex(self.foil.custom.light)), video_colour: Some(self.foil.video_colour.id().into()), notify_track: self.notify_track, playlist_own_order: !self.pl_newest_first, window: self.window_saved };
         if let Ok(j) = serde_json::to_string(&s) { let _ = crate::util::write_atomic(&state_path(&self.dir), j.as_bytes()); }
     }
 
@@ -1059,9 +1063,10 @@ mod tests {
         let p = d.prefs();
         assert_eq!((p.mode, p.reduce, p.saver, p.software), (Mode::Foil, false, true, false));
         // every mode, with a custom pair, survives save -> load
-        for m in Mode::all() {
-            let prefs = crate::backdrop::Prefs { mode: m, custom: custom_palette("#102030", "#a0b0c0"), reduce: true, saver: false, software: false };
-            let s = Saved { backdrop: Some(prefs.mode.id()), custom_mid: Some(crate::dither::to_hex(prefs.custom.mid)), custom_light: Some(crate::dither::to_hex(prefs.custom.light)), foil_off: !prefs.on(), effects_reduced: prefs.reduce, saver_off: !prefs.saver, ..Default::default() };
+        for (i, m) in Mode::all().into_iter().enumerate() {
+            let video_colour = crate::dither::VideoColour::all()[i % crate::dither::VideoColour::all().len()];
+            let prefs = crate::backdrop::Prefs { mode: m, video_colour, custom: custom_palette("#102030", "#a0b0c0"), reduce: true, saver: false, software: false };
+            let s = Saved { backdrop: Some(prefs.mode.id()), custom_mid: Some(crate::dither::to_hex(prefs.custom.mid)), custom_light: Some(crate::dither::to_hex(prefs.custom.light)), foil_off: !prefs.on(), effects_reduced: prefs.reduce, saver_off: !prefs.saver, video_colour: Some(prefs.video_colour.id().into()), ..Default::default() };
             let back: Saved = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
             assert_eq!(back.prefs(), prefs, "{m:?}");
         }
