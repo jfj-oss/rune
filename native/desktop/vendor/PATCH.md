@@ -35,6 +35,8 @@ content mask, time) followed by the app's own floats.
   colour target and alpha mode noted in `render_frame`. Reuses gpui's own bind group layouts (globals at group 0, one storage
   buffer at group 1).
 - `src/gpui_wgpu.rs`: `mod custom_shader;`
+- `src/wgpu_renderer.rs`, `render_frame`: the two window-sized path textures (one multisampled) are made only for a scene with
+  paths and dropped after it. Upstream makes them on every frame.
 
 ## gpui-pre-apple-0.3.12 (macOS, iOS: the Metal renderer)
 - `src/metal_renderer.rs`: `CUSTOM_SHADER_PRELUDE` / `_SUFFIX` (vertex stage, `rune_round_cover`, `fs_custom` calling the app's
