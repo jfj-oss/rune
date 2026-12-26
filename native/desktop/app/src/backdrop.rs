@@ -218,6 +218,12 @@ impl Backdrop {
     /// The timer of the Video loop: tells the worker the size and whether frames are wanted (it paces them itself).
     fn tick_video(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Duration {
         if self.dust.is_some() || self.waves.is_some() || self.fade.is_some() { self.drop_images(window); }
+        // (hidden, on another workspace or minimised: no ffmpeg at all; the last frame stays, and the clip starts over when shown)
+        if !window.is_visible() {
+            if self.video_sent.0.is_some() { let _ = self.vtx.send(video::Ctl::Stop); }
+            self.video_sent = (None, None);
+            return Duration::from_millis(250);
+        }
         // (the clip plays at its own size whatever the window's: the GPU fits it, see render_video)
         if self.video_sent.0.is_none() { let _ = self.vtx.send(video::Ctl::Start); self.video_sent.0 = Some((0, 0)); }
         // (Reduce effects: frames only until the first one is on screen, then it holds still)
