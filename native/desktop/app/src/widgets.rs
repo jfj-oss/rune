@@ -91,21 +91,17 @@ pub fn empty(title: &str, body: &str) -> Div {
 #[derive(Clone, Copy)]
 pub enum G { Play, Pause, Prev, Next }
 
-/// Filled transport glyphs (the web's icons use `fill="currentColor"`; Lucide's SVGs are strokes only), polygons in a unit box.
+/// Filled transport glyphs (the web's icons use `fill="currentColor"`; Lucide's SVGs are strokes only), drawn in a 100 x 100 box.
 pub fn glyph(g: G, size_px: f32, color: Hsla) -> impl IntoElement {
-    canvas(|_, _, _| (), move |b, _, window, _| {
-        let (ox, oy) = (f32::from(b.origin.x), f32::from(b.origin.y));
-        let polys: Vec<Vec<(f32, f32)>> = match g {
-            G::Play => vec![vec![(0.24, 0.1), (0.92, 0.5), (0.24, 0.9)]],
-            G::Pause => vec![vec![(0.2, 0.12), (0.42, 0.12), (0.42, 0.88), (0.2, 0.88)], vec![(0.58, 0.12), (0.8, 0.12), (0.8, 0.88), (0.58, 0.88)]],
-            G::Prev => vec![vec![(0.12, 0.14), (0.26, 0.14), (0.26, 0.86), (0.12, 0.86)], vec![(0.92, 0.12), (0.34, 0.5), (0.92, 0.88)]],
-            G::Next => vec![vec![(0.74, 0.14), (0.88, 0.14), (0.88, 0.86), (0.74, 0.86)], vec![(0.08, 0.12), (0.66, 0.5), (0.08, 0.88)]],
-        };
-        for poly in polys {
-            let mut pb = PathBuilder::fill();
-            let pts: Vec<Point<Pixels>> = poly.iter().map(|&(x, y)| point(px(ox + x * size_px), px(oy + y * size_px))).collect();
-            pb.add_polygon(&pts, true);
-            if let Ok(p) = pb.build() { window.paint_path(p, color); }
-        }
+    // painted as an svg sprite, not a gpui path: one path on screen makes the renderer keep two window-sized textures
+    let (name, d): (&'static str, &'static str) = match g {
+        G::Play => ("glyph-play", "M24 10L92 50L24 90Z"),
+        G::Pause => ("glyph-pause", "M20 12H42V88H20ZM58 12H80V88H58Z"),
+        G::Prev => ("glyph-prev", "M12 14H26V86H12ZM92 12L34 50L92 88Z"),
+        G::Next => ("glyph-next", "M74 14H88V86H74ZM8 12L66 50L8 88Z"),
+    };
+    canvas(|_, _, _| (), move |b, _, window, cx| {
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="{d}"/></svg>"#);
+        let _ = window.paint_svg(b, name.into(), Some(svg.as_bytes()), TransformationMatrix::unit(), color, cx);
     }).size(px(size_px)).flex_none()
 }
